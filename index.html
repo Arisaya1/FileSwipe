@@ -1,0 +1,1106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>FileSwipe</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#0f1014; --panel:#181a21; --panel2:#20232c; --line:#2c303b; --text:#eceef3; --muted:#9097a6;
+  --keep:#2fd47a; --nope:#ff4f6d; --accent:#ff7a59; --radius:22px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:radial-gradient(1200px 600px at 50% -10%,#2a1a24 0%,var(--bg) 60%);color:var(--text);
+  font:15px/1.45 "Segoe UI",system-ui,-apple-system,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+a{color:var(--accent)}
+.hidden{display:none!important}
+.mono{font-family:Consolas,"Cascadia Mono",monospace}
+
+/* top bar */
+header{height:64px;display:flex;align-items:center;gap:10px;padding:0 22px;border-bottom:1px solid var(--line);background:rgba(15,16,20,.7);backdrop-filter:blur(8px)}
+.logo{font-weight:800;font-size:20px;letter-spacing:-.3px;display:flex;align-items:center;gap:8px;cursor:pointer}
+.logo .flame{background:linear-gradient(135deg,#ff4f6d,#ff9a3c);-webkit-background-clip:text;color:transparent}
+.spacer{flex:1}
+.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--muted);white-space:nowrap}
+.pill b{color:var(--text)}
+.pill.q b{color:var(--nope)}
+.btn{border-radius:12px;padding:9px 16px;font-weight:600;background:var(--panel2);border:1px solid var(--line);transition:.15s}
+.btn:hover{border-color:#454b5a;background:#272b35}
+.btn.primary{background:linear-gradient(135deg,#ff4f6d,#ff7a3c);border:0;color:#fff}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn.danger{background:var(--nope);border:0;color:#fff}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.linkBtn{color:var(--accent);text-decoration:underline;font-size:13px;padding:0}
+
+main{height:calc(100% - 64px);position:relative}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center}
+
+/* import */
+#importScreen{justify-content:center;padding:24px;overflow:auto}
+.importBox{width:min(640px,100%);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:28px}
+.importBox h1{margin:0 0 4px;font-size:26px}
+.importBox p.sub{margin:0 0 20px;color:var(--muted)}
+.drop{border:2px dashed #3a3f4c;border-radius:16px;padding:28px;text-align:center;transition:.15s;cursor:pointer}
+.drop.over,.drop:hover{border-color:var(--accent);background:rgba(255,122,89,.06)}
+.drop .big{font-size:34px}
+.drop small{color:var(--muted)}
+.found{margin-top:16px}
+.found h3,.opts h3{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 8px}
+.foundItem{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);margin-bottom:6px}
+.foundItem:hover{border-color:var(--accent)}
+.foundItem .meta{color:var(--muted);font-size:12px}
+.pathRow{display:flex;gap:8px;margin-top:10px}
+input[type=text],input[type=password],select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 11px;font:inherit;min-width:0}
+input[type=text]{flex:1}
+.howto{margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);font-size:13px;color:var(--muted);line-height:1.6}
+.howto b{color:var(--text)}
+.howto ol{margin:6px 0 0;padding-left:20px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+.opts label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.opts .check{flex-direction:row;align-items:center;gap:8px;grid-column:1/-1;color:var(--text)}
+.progress{margin-top:18px}
+.bar{height:8px;border-radius:99px;background:var(--panel2);overflow:hidden}
+.bar>div{height:100%;width:0;background:linear-gradient(90deg,#ff4f6d,#ff9a3c);transition:width .3s}
+.progress .txt{font-size:13px;color:var(--muted);margin-top:8px}
+.err{color:var(--nope);margin-top:12px;font-size:14px}
+.resume{margin-top:16px;padding:12px 14px;border-radius:12px;background:rgba(47,212,122,.08);border:1px solid rgba(47,212,122,.3);display:flex;align-items:center;gap:12px}
+.resume span{flex:1;font-size:14px}
+
+/* swipe */
+#swipeScreen{justify-content:center;gap:18px;padding:16px}
+.deck{position:relative;width:min(440px,94vw);height:min(690px,calc(100vh - 200px))}
+.card{position:absolute;inset:0;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;
+  display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.45);user-select:none;touch-action:none;will-change:transform;cursor:grab}
+.card.dragging{cursor:grabbing}
+.card.back{transform:scale(.94) translateY(18px);filter:brightness(.6);pointer-events:none;transition:transform .3s,filter .3s}
+.hero{flex:0 0 auto;padding:22px 22px 18px;position:relative;background:linear-gradient(150deg,var(--c1),var(--c2));min-height:150px;display:flex;flex-direction:column;justify-content:flex-end}
+.hero .icon{position:absolute;right:18px;top:12px;font-size:64px;opacity:.9;filter:drop-shadow(0 4px 10px rgba(0,0,0,.3))}
+.hero .cat{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;opacity:.85}
+.hero .bigsize{font-size:44px;font-weight:800;letter-spacing:-1px;line-height:1.05;text-shadow:0 2px 12px rgba(0,0,0,.25)}
+.hero .ext{display:inline-block;margin-left:8px;font-size:13px;font-weight:700;padding:2px 8px;border-radius:6px;background:rgba(0,0,0,.25);vertical-align:middle;letter-spacing:0}
+.cbody{flex:1;overflow-y:auto;padding:16px 20px 20px}
+.cbody::-webkit-scrollbar{width:8px}.cbody::-webkit-scrollbar-thumb{background:#333846;border-radius:9px}
+.name{font-size:20px;font-weight:700;margin:0 0 6px;word-break:break-word;line-height:1.25}
+.loc{font-size:12.5px;color:var(--muted);word-break:break-all;margin-bottom:12px}
+.actions{display:flex;gap:8px;margin-bottom:12px}
+.actions .btn{padding:8px 12px;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.chip{font-size:12px;padding:4px 9px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+.chip.warn{color:#ffc46b;border-color:rgba(255,196,107,.35);background:rgba(255,196,107,.08)}
+.chip.good{color:var(--keep);border-color:rgba(47,212,122,.35);background:rgba(47,212,122,.08)}
+.facts{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:13.5px;margin-bottom:14px}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0}
+.facts dd .ago{color:var(--muted);font-size:12px}
+.sect{border-top:1px solid var(--line);padding-top:12px;margin-top:4px}
+.sect h4{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
+.rel{display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px dashed #262a33}
+.rel:last-child{border-bottom:0}
+.rel span:first-child{word-break:break-all}
+.rel span:last-child{color:var(--muted);white-space:nowrap}
+.empty{color:var(--muted);font-size:13px}
+.stamp{position:absolute;top:34px;z-index:5;font-size:38px;font-weight:900;letter-spacing:2px;padding:4px 14px;border:5px solid;border-radius:12px;opacity:0;pointer-events:none}
+.stamp.keep{left:22px;color:var(--keep);border-color:var(--keep);transform:rotate(-14deg)}
+.stamp.nope{right:22px;color:var(--nope);border-color:var(--nope);transform:rotate(14deg)}
+.controls{display:flex;align-items:center;gap:22px}
+.round{width:66px;height:66px;border-radius:50%;background:var(--panel);border:1px solid var(--line);font-size:28px;display:grid;place-items:center;box-shadow:0 8px 24px rgba(0,0,0,.35);transition:transform .12s}
+.round:hover{transform:scale(1.08)}
+.round.nope{color:var(--nope)} .round.keep{color:var(--keep)}
+.round.small{width:48px;height:48px;font-size:20px;color:#ffc46b}
+.keys{font-size:12px;color:var(--muted)}
+.keys kbd{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font-family:inherit}
+.doneBox{text-align:center;padding:40px 24px;color:var(--muted)}
+.doneBox .big{font-size:56px}
+.doneBox h2{color:var(--text);margin:8px 0}
+
+/* review */
+#reviewScreen{padding:24px;overflow:auto}
+.review{width:min(860px,100%)}
+.review h1{margin:0;font-size:26px}
+.sumRow{display:flex;align-items:center;gap:14px;margin:6px 0 18px;flex-wrap:wrap}
+.sumRow .total{color:var(--muted)}
+.sumRow .total b{color:var(--nope);font-size:18px}
+.qlist{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.qrow{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid var(--line)}
+.qrow:last-child{border-bottom:0}
+.qrow .n{font-weight:600;word-break:break-all}
+.qrow .p{font-size:12px;color:var(--muted);word-break:break-all}
+.qrow .s{font-weight:700;white-space:nowrap}
+.qrow .btn{padding:6px 10px;font-size:12px}
+.reviewBar{position:sticky;bottom:0;display:flex;gap:10px;align-items:center;padding:16px 0;background:linear-gradient(transparent,var(--bg) 30%)}
+.reviewBar label{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);flex:1}
+.results{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+.results .ok{color:var(--keep);font-weight:700;font-size:18px}
+.results .bad{color:var(--nope)}
+.results ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--muted);max-height:180px;overflow:auto}
+
+/* modal */
+.modalBg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:50;backdrop-filter:blur(3px)}
+.modal{width:min(460px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.modal .big{font-size:44px}
+.modal h2{margin:6px 0 8px}
+.modal p{color:var(--muted);margin:0 0 18px}
+.modal p b{color:var(--text)}
+.modal .row{display:flex;gap:10px;justify-content:flex-end}
+.modal.red{border-color:rgba(255,79,109,.5)}
+.ai{border-radius:14px;padding:12px 14px;margin-bottom:14px;background:var(--panel2);border:1px solid var(--line)}
+.ai .vrow{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.verdict{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;padding:3px 10px;border-radius:999px}
+.ai.critical{border-color:rgba(255,79,109,.45);background:rgba(255,79,109,.08)} .ai.critical .verdict{background:var(--nope);color:#fff}
+.ai.useful{border-color:rgba(47,212,122,.45);background:rgba(47,212,122,.07)} .ai.useful .verdict{background:var(--keep);color:#06210f}
+.ai.notuseful{border-color:rgba(255,196,107,.45);background:rgba(255,196,107,.07)} .ai.notuseful .verdict{background:#ffc46b;color:#2b1d00}
+.ai.unsure .verdict,.ai.pending .verdict{background:#3a3f4c;color:var(--text)}
+.ai .model{margin-left:auto;font-size:11px;color:var(--muted)}
+.ai .sum{font-size:15px;line-height:1.4}
+.ai .imp{font-size:13px;color:var(--muted);margin-top:6px}
+.ai .imp b{color:var(--text);font-weight:600}
+.ai.pending .sum{color:var(--muted)}
+.ai.pending .verdict{animation:pulse 1s infinite alternate}
+@keyframes pulse{from{opacity:.4}to{opacity:1}}
+.ai .retry{font-size:12px;text-decoration:underline;color:var(--muted);padding:0;margin-left:6px}
+.aiOff{border:1px dashed var(--line);border-radius:12px;padding:9px 12px;margin-bottom:14px;font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;justify-content:space-between}
+.aiOff button{color:var(--accent);text-decoration:underline;font-size:12.5px}
+.secondBtn{margin-top:10px;width:100%;padding:8px 12px;border-radius:10px;font-size:13px;font-weight:600;background:rgba(124,92,255,.14);border:1px solid rgba(124,92,255,.45);color:#cdbfff}
+.secondBtn:hover{background:rgba(124,92,255,.24)}
+.second{border-radius:14px;padding:12px 14px;margin:-4px 0 14px;border:1px solid rgba(124,92,255,.45);background:rgba(124,92,255,.07)}
+.second .vrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.second .who{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:#cdbfff}
+.second .tag{font-size:11px;padding:2px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--muted)}
+.second .tag.agree{color:var(--keep);border-color:rgba(47,212,122,.4)} .second .tag.disagree{color:#ffc46b;border-color:rgba(255,196,107,.45)}
+.second .what{font-size:14px;line-height:1.45}
+.second ul{margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--muted)}
+.second ul li{margin:2px 0}
+.second .rec{margin-top:8px;font-size:13.5px}
+.second .rec b{color:#cdbfff}
+.second .meta{font-size:11px;color:var(--muted);margin-top:8px}
+.second.pending .what{color:var(--muted)}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#2a2e39;border:1px solid var(--line);padding:10px 16px;border-radius:12px;font-size:14px;z-index:60;transition:opacity .3s}
+
+/* wizard */
+#welcomeScreen{justify-content:flex-start;padding:28px 20px;overflow:auto}
+.wiz{width:min(760px,100%);margin:auto;display:flex;flex-direction:column;height:100%}
+.wizHead{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.wizHead .dots{display:flex;gap:6px;flex:1}
+.wizHead .dots i{width:8px;height:8px;border-radius:50%;background:var(--line);transition:.2s}
+.wizHead .dots i.on{background:var(--accent);width:22px;border-radius:99px}
+.wizHead .ver{font-size:12px;color:var(--muted)}
+.wizCard{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:24px;padding:30px 34px 20px;box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.wizBody{flex:1;min-height:0;overflow-y:auto;padding-right:6px}
+.wizBody::-webkit-scrollbar{width:8px}.wizBody::-webkit-scrollbar-thumb{background:#333846;border-radius:9px}
+.wizIcon{width:64px;height:64px;border-radius:18px;display:grid;place-items:center;font-size:32px;background:linear-gradient(135deg,rgba(255,79,109,.2),rgba(255,154,60,.2));border:1px solid rgba(255,122,60,.35);margin-bottom:16px}
+.wizCard h1{margin:0 0 10px;font-size:30px;letter-spacing:-.5px}
+.wizCard .lead{font-size:16px;color:#c7ccd8;margin:0 0 18px;line-height:1.55}
+.checks{list-style:none;padding:0;margin:0 0 18px;display:flex;flex-direction:column;gap:12px}
+.checks li{position:relative;padding-left:30px;font-size:14.5px;color:var(--muted);line-height:1.5}
+.checks li b{color:var(--text)}
+.checks li::before{content:'✓';position:absolute;left:0;top:0;width:20px;height:20px;border-radius:50%;background:rgba(47,212,122,.15);color:var(--keep);font-size:12px;font-weight:800;display:grid;place-items:center}
+ol.steps{margin:0 0 16px;padding-left:22px;color:var(--muted);font-size:14.5px;line-height:1.7}
+ol.steps b{color:var(--text)}
+.tiny{font-size:12.5px;color:var(--muted);line-height:1.55}
+.wizNav{flex:none;display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.wizNav .grow{flex:1}
+.wizFields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+.wizFields .wide{grid-column:1/-1}
+.switch{display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--panel2);cursor:pointer}
+.switch input{width:18px;height:18px;margin-top:2px;accent-color:var(--accent)}
+.switch b{display:block;font-size:14px}
+.switch small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px;line-height:1.45}
+.dim{opacity:.45;pointer-events:none}
+
+/* settings */
+#settingsScreen{justify-content:flex-start;padding:28px 20px;overflow:auto}
+.settings{width:min(760px,100%);margin:0 auto 40px}
+.settings h1{font-size:28px;margin:0 0 6px}
+.settings .sub{color:var(--muted);margin:0 0 22px}
+.panelSec{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:22px 24px;margin-bottom:16px}
+.panelSec h2{font-size:17px;margin:0 0 4px}
+.panelSec .hint{color:var(--muted);font-size:13px;margin:0 0 16px;line-height:1.5}
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.field input,.field select{background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 11px;font:inherit;min-width:0}
+.field input:focus,.field select:focus{outline:2px solid rgba(255,122,89,.35);border-color:var(--accent)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid2 .wide{grid-column:1/-1}
+.rowBtns{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.statusLine{font-size:13px;color:var(--muted);margin-top:10px;min-height:18px}
+.statusLine.ok{color:var(--keep)} .statusLine.bad{color:var(--nope)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:13px;margin:0}
+.kv dt{color:var(--muted)} .kv dd{margin:0;word-break:break-all}
+.aboutLinks{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-top:10px}
+@media (max-width:640px){ .wizCard{padding:24px 20px} .wizFields,.grid2{grid-template-columns:1fr} .opts{grid-template-columns:1fr} header .lbl{display:none} }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" id="logo" title="Home"><span>🔥</span><span class="flame">FileSwipe</span></div>
+  <div class="spacer"></div>
+  <span class="pill hidden" id="pPos"></span>
+  <span class="pill q hidden" id="pQueue"></span>
+  <button class="btn ghost hidden" id="bImport">Import CSV</button>
+  <button class="btn primary hidden" id="bFinish">Finish → review queue</button>
+  <button class="btn ghost" id="bSettings" title="Settings">⚙<span class="lbl"> Settings</span></button>
+</header>
+
+<main>
+  <!-- WELCOME / SETUP -->
+  <section class="screen hidden" id="welcomeScreen">
+    <div class="wiz">
+      <div class="wizHead">
+        <div class="dots" id="wizDots"><i></i><i></i><i></i><i></i><i></i></div>
+        <span class="ver" id="wizStepNo">Step 1 of 5</span>
+      </div>
+      <div class="wizCard" id="wizCard">
+        <div class="wizBody">
+        <!-- 0 -->
+        <div data-step="0">
+          <div class="wizIcon">🔥</div>
+          <h1>Swipe your drive clean</h1>
+          <p class="lead">FileSwipe turns a WizTree file list into a deck of cards. Swipe right to keep a file, left to queue it for deletion, then review the queue before anything is removed.</p>
+          <ul class="checks">
+            <li><b>Nothing is deleted while you swipe.</b> Files wait in a delete queue until you confirm at the end.</li>
+            <li><b>Everything runs on this PC.</b> No account, no uploading your files anywhere.</li>
+            <li><b>Built-in brakes.</b> Windows, Program Files and FileSwipe's own files can never be queued.</li>
+          </ul>
+          <p class="tiny">Windows 10/11 · free and open source (MIT).</p>
+        </div>
+        <!-- 1 -->
+        <div data-step="1" class="hidden">
+          <h1>Get your file list</h1>
+          <p class="lead">FileSwipe reads a CSV exported by <a href="https://diskanalyzer.com/" target="_blank" rel="noreferrer">WizTree</a>, a free disk-usage scanner for Windows.</p>
+          <ol class="steps">
+            <li>Download and open <b>WizTree</b>.</li>
+            <li>Select the drive you want to clean (usually <b>C:</b>).</li>
+            <li>Let it scan, then choose <b>File → Export to CSV</b>.</li>
+            <li>Come back here and drop that CSV in.</li>
+          </ol>
+          <p class="tiny">WizTree is a separate third-party app. FileSwipe only reads the CSV it produces; it never scans your disk itself.</p>
+        </div>
+        <!-- 2 -->
+        <div data-step="2" class="hidden">
+          <h1>Set your defaults</h1>
+          <p class="lead">These only shape which cards you see. You can change them any time in Settings.</p>
+          <div class="wizFields">
+            <label class="field">Show files this size and up
+              <select id="wizMin">
+                <option value="25">25 MB</option>
+                <option value="50">50 MB</option>
+                <option value="100">100 MB</option>
+                <option value="500" selected>500 MB</option>
+                <option value="1024">1 GB</option>
+                <option value="5120">5 GB</option>
+              </select>
+            </label>
+            <label class="field">Order the deck by
+              <select id="wizOrder">
+                <option value="size">Biggest files</option>
+                <option value="accessed">Least recently touched</option>
+                <option value="modified">Oldest modified</option>
+              </select>
+            </label>
+            <label class="switch wide"><input type="checkbox" id="wizDl" checked><span><b>Skip my Downloads folder</b><small>Downloads is usually full of things you still intend to use. You can include it later.</small></span></label>
+            <label class="switch wide"><input type="checkbox" id="wizForget" checked><span><b>Show files I kept in earlier rounds again</b><small>Useful if you re-import a fresh scan and want to revisit old keepers.</small></span></label>
+          </div>
+        </div>
+        <!-- 3 -->
+        <div data-step="3" class="hidden">
+          <h1>AI summaries <span style="font-size:15px;color:var(--muted);font-weight:500">(optional)</span></h1>
+          <p class="lead">With an OpenRouter key, each card can say what the file is, whether it's safe to delete, and what breaks if you do. Without a key, FileSwipe still works — you just get the raw facts.</p>
+          <label class="switch"><input type="checkbox" id="wizAiOn"><span><b>Use AI summaries</b><small>Off by default. Needs an OpenRouter API key. You can skip this now and add it later in Settings.</small></span></label>
+          <div class="wizFields dim" id="wizAiFields">
+            <label class="field wide">OpenRouter API key
+              <div style="display:flex;gap:8px"><input type="password" id="wizKey" placeholder="sk-or-v1-…" style="flex:1"><button class="btn" id="wizTest">Test</button></div>
+            </label>
+            <label class="field">Summary model
+              <input type="text" id="wizModel" spellcheck="false">
+            </label>
+            <label class="field">Second-opinion model
+              <input type="text" id="wizSecond" spellcheck="false">
+            </label>
+            <div class="wide statusLine" id="wizTestMsg"></div>
+            <p class="tiny wide" style="margin:0">Create a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>. The key is stored in plain text in FileSwipe's data folder on this PC and only ever sent to OpenRouter. When AI is on, file paths and metadata (name, size, dates, neighbouring file names) are sent to the model so it can identify the file; file contents never are. AI calls cost money on your OpenRouter account.</p>
+          </div>
+        </div>
+        <!-- 4 -->
+        <div data-step="4" class="hidden">
+          <div class="wizIcon">✅</div>
+          <h1>You're set</h1>
+          <p class="lead">Here's what happens next: pick or drop your WizTree CSV, swipe through the deck, then review the delete queue. Nothing leaves this PC unless you turn AI on.</p>
+          <div id="wizSummary" class="howto"></div>
+          <p class="tiny" style="margin-top:14px">Changed your mind? Settings (⚙ in the top bar) has every option, including AI.</p>
+        </div>
+                </div>
+        <div class="wizNav">
+          <button class="btn ghost" id="wizBack" style="visibility:hidden">← Back</button>
+          <div class="grow"></div>
+          <button class="btn ghost hidden" id="wizSkipAi">Skip AI</button>
+          <button class="btn primary" id="wizNext">Continue</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- IMPORT -->
+  <section class="screen" id="importScreen">
+    <div class="importBox">
+      <h1>Import a WizTree CSV</h1>
+      <p class="sub">In WizTree: <b>File → Export to CSV</b>. Windows and system files get filtered out automatically. <button class="linkBtn" id="bHow">How do I get this?</button></p>
+
+      <div class="howto hidden" id="howTo">
+        <b>Four steps:</b>
+        <ol>
+          <li>Open <a href="https://diskanalyzer.com/" target="_blank" rel="noreferrer">WizTree</a> and pick a drive.</li>
+          <li>Let the scan finish.</li>
+          <li>Choose <b>File → Export to CSV</b> and save it.</li>
+          <li>Drop that file below, or paste its full path.</li>
+        </ol>
+      </div>
+
+      <div class="drop" id="drop" style="margin-top:14px">
+        <div class="big">📄</div>
+        <div><b>Drop the CSV here</b> or click to choose</div>
+        <small>Big exports (800 MB+) are fine. Nothing gets copied to disk.</small>
+        <input type="file" id="fileIn" accept=".csv,text/csv" class="hidden">
+      </div>
+
+      <div class="found hidden" id="found">
+        <h3>Found in Downloads</h3>
+        <div id="foundList"></div>
+      </div>
+
+      <div class="pathRow">
+        <input type="text" id="pathIn" placeholder="…or paste a full path to the CSV">
+        <button class="btn" id="bPath">Import</button>
+      </div>
+
+      <div class="opts">
+        <h3 style="grid-column:1/-1;margin:0">Options</h3>
+        <label>Only files this size and up
+          <select id="optMin">
+            <option value="25">25 MB</option>
+            <option value="50">50 MB</option>
+            <option value="100">100 MB</option>
+            <option value="500" selected>500 MB</option>
+            <option value="1024">1 GB</option>
+            <option value="5120">5 GB</option>
+          </select>
+        </label>
+        <label>Show first
+          <select id="optOrder">
+            <option value="size">Biggest files</option>
+            <option value="accessed">Least recently touched</option>
+            <option value="modified">Oldest modified</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="optDl" checked> Skip my Downloads folder</label>
+        <label class="check"><input type="checkbox" id="optForget" checked> Show files I kept in earlier rounds again</label>
+      </div>
+
+      <div class="progress hidden" id="prog">
+        <div class="bar"><div id="progBar"></div></div>
+        <div class="txt" id="progTxt">Starting…</div>
+      </div>
+      <div class="err hidden" id="impErr"></div>
+      <div class="resume hidden" id="resume">
+        <span id="resumeTxt"></span>
+        <button class="btn primary" id="bResume">Keep swiping</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SWIPE -->
+  <section class="screen hidden" id="swipeScreen">
+    <div class="deck" id="deck"></div>
+    <div class="controls" id="controls">
+      <button class="round nope" id="bNope" title="Delete queue (←)">✕</button>
+      <button class="round small" id="bUndo" title="Undo (Z)">↶</button>
+      <button class="round keep" id="bKeep" title="Keep (→)">♥</button>
+    </div>
+    <div class="keys"><kbd>←</kbd> delete queue &nbsp; <kbd>→</kbd> keep &nbsp; <kbd>Z</kbd> undo &nbsp; <kbd>O</kbd> open location &nbsp; <kbd>S</kbd> second opinion</div>
+  </section>
+
+  <!-- REVIEW -->
+  <section class="screen hidden" id="reviewScreen">
+    <div class="review">
+      <div id="results"></div>
+      <h1>Delete queue</h1>
+      <div class="sumRow">
+        <span class="total" id="qTotal"></span>
+        <div class="spacer"></div>
+        <button class="btn" id="bBack">← Keep swiping</button>
+      </div>
+      <div class="qlist" id="qList"></div>
+      <div class="reviewBar">
+        <label><input type="checkbox" id="optRecycle"> <span id="recycleLbl">Move to the Recycle Bin instead (restorable, but no space is freed until you empty it)</span></label>
+        <button class="btn danger" id="bDeleteAll">Delete all</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="screen hidden" id="settingsScreen">
+    <div class="settings">
+      <button class="btn ghost" id="bSettingsBack" style="margin-bottom:16px">← Back</button>
+      <h1>Settings</h1>
+      <p class="sub">Everything is local to this PC. Changes save to FileSwipe's data folder.</p>
+
+      <section class="panelSec">
+        <h2>General</h2>
+        <p class="hint">Defaults for every new import. The import screen can still override them for one run.</p>
+        <div class="grid2">
+          <label class="field">Only files this size and up
+            <select id="setMin">
+              <option value="25">25 MB</option>
+              <option value="50">50 MB</option>
+              <option value="100">100 MB</option>
+              <option value="500">500 MB</option>
+              <option value="1024">1 GB</option>
+              <option value="5120">5 GB</option>
+            </select>
+          </label>
+          <label class="field">Show first
+            <select id="setOrder">
+              <option value="size">Biggest files</option>
+              <option value="accessed">Least recently touched</option>
+              <option value="modified">Oldest modified</option>
+            </select>
+          </label>
+          <label class="switch"><input type="checkbox" id="setDl"><span><b>Skip Downloads</b><small>Leave your Downloads folder out of the deck.</small></span></label>
+          <label class="switch"><input type="checkbox" id="setForget"><span><b>Re-show kept files</b><small>Include files you kept in earlier rounds.</small></span></label>
+        </div>
+        <div class="rowBtns"><button class="btn primary" id="bSaveGeneral">Save preferences</button></div>
+      </section>
+
+      <section class="panelSec" id="secAI">
+        <h2>AI summaries</h2>
+        <p class="hint">Optional. With an OpenRouter key, cards explain what each file is and what happens if you delete it. This sends file paths and metadata to the model — never file contents.</p>
+        <label class="switch"><input type="checkbox" id="setAiOn"><span><b>Enable AI summaries and second opinions</b><small>Turning this off keeps your key saved but makes no API calls.</small></span></label>
+        <div class="grid2" style="margin-top:14px">
+          <label class="field wide">OpenRouter API key
+            <div style="display:flex;gap:8px"><input type="password" id="setKey" placeholder="sk-or-v1-…" style="flex:1"><button class="btn" id="bTestAI">Test</button></div>
+          </label>
+          <label class="field">Summary model
+            <input type="text" id="setModel" spellcheck="false">
+          </label>
+          <label class="field">Second-opinion model
+            <input type="text" id="setSecond" spellcheck="false">
+          </label>
+        </div>
+        <div class="statusLine" id="setAiStatus"></div>
+        <div class="statusLine" id="setTestMsg"></div>
+        <div class="rowBtns">
+          <button class="btn primary" id="bSaveAI">Save AI settings</button>
+          <button class="btn" id="bRemoveKey">Remove saved key</button>
+        </div>
+        <p class="tiny" style="margin-top:12px">Keys: <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">openrouter.ai/keys</a>. The key is stored unencrypted in <span class="mono" id="setKeyPath">config.json</span> in the data folder below.</p>
+      </section>
+
+      <section class="panelSec">
+        <h2>Data &amp; privacy</h2>
+        <p class="hint">FileSwipe runs a local web server on 127.0.0.1 only. No telemetry, no accounts. The CSV and your swipe state stay in this folder.</p>
+        <dl class="kv">
+          <dt>Data folder</dt><dd class="mono" id="setDataDir"></dd>
+          <dt>Deleted files</dt><dd>Go to the <span id="setTrash">Recycle Bin</span> only if you tick that option; otherwise they are removed permanently.</dd>
+          <dt>Sent to AI</dt><dd>File path, name, size, dates, attributes, and names of nearby files — only when AI is on.</dd>
+        </dl>
+        <div class="rowBtns">
+          <button class="btn" id="bClearSwipes">Clear swipe history</button>
+          <button class="btn danger" id="bWipe">Delete all imported data</button>
+        </div>
+      </section>
+
+      <section class="panelSec">
+        <h2>About</h2>
+        <p class="hint">FileSwipe is a small local app: one Python file, one HTML file, no dependencies.</p>
+        <dl class="kv">
+          <dt>Version</dt><dd id="setVersion"></dd>
+          <dt>License</dt><dd>MIT</dd>
+          <dt>Works with</dt><dd>WizTree CSV exports on Windows 10/11</dd>
+        </dl>
+        <div class="aboutLinks">
+          <a href="https://diskanalyzer.com/" target="_blank" rel="noreferrer">WizTree</a>
+          <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer">OpenRouter</a>
+          <a href="https://github.com/" target="_blank" rel="noreferrer">Source</a>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<div id="modalRoot"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const SCREENS = ['welcomeScreen','importScreen','swipeScreen','reviewScreen','settingsScreen'];
+
+const api = async (url, body) => {
+  const r = await fetch(url, body === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fmtSize(b){ if(b==null) return '?'; const u=['B','KB','MB','GB','TB']; let i=0; b=+b; while(b>=1024&&i<4){b/=1024;i++} return (i? b.toFixed(b<10?2:b<100?1:0):b)+' '+u[i]; }
+const nf = new Intl.NumberFormat();
+function fmtDate(t){ if(!t) return '—'; const d=new Date(t*1000); return d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})+', '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}); }
+function ago(t){ if(!t) return ''; let s=(Date.now()/1000-t); const steps=[[60,'second'],[60,'minute'],[24,'hour'],[30.4,'day'],[12,'month'],[Infinity,'year']]; for(const [n,u] of steps){ if(s<n){ s=Math.floor(s); return s<=0?'just now':`${s} ${u}${s>1?'s':''} ago`;} s/=n; } }
+function toast(msg){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>{t.style.opacity=0;setTimeout(()=>t.remove(),300)},2200); }
+function show(id){ for(const s of SCREENS) $('#'+s).classList.toggle('hidden', s!==id); }
+function visible(){ return SCREENS.find(id=>!$('#'+id).classList.contains('hidden')); }
+function shortModel(id){ return String(id||'').split('/').pop(); }
+
+const CATS = [
+  ['Video','🎬','#ff4f6d','#a8235a',['mp4','mkv','avi','mov','wmv','webm','flv','m4v','ts','mts','m2ts','mpg','mpeg','vob','3gp']],
+  ['Audio','🎵','#a65cff','#4b2aa8',['mp3','wav','flac','ogg','m4a','aac','opus','wma','aiff','mid','ogv']],
+  ['Image','🖼️','#ff9a3c','#c2410c',['jpg','jpeg','png','gif','bmp','webp','tif','tiff','psd','raw','cr2','nef','heic','svg','ico','exr','dds','tga','kra']],
+  ['Archive','📦','#e0b341','#8a6512',['zip','rar','7z','tar','gz','xz','bz2','zst','tgz','cab','lz4']],
+  ['Disk image / VM','💽','#4fb3ff','#1e5aa8',['iso','img','vhd','vhdx','vmdk','vdi','qcow2','wim','esd','bin','cue']],
+  ['AI model','🧠','#2fd4c4','#127a72',['safetensors','gguf','ckpt','pt','pth','onnx','ggml','h5','pb','tflite','npz','npy']],
+  ['Program / installer','⚙️','#7c8aa5','#3b465c',['exe','msi','msix','appx','msixbundle','appxbundle','apk','jar','bat','cmd','ps1']],
+  ['Library','🧩','#8b93a7','#40465a',['dll','sys','so','dylib','lib','pdb','node']],
+  ['Document','📄','#5c8dff','#2a46a8',['pdf','doc','docx','xls','xlsx','ppt','pptx','txt','md','rtf','epub','odt','csv','json','xml']],
+  ['Game data','🎮','#ff6bd6','#8a1f78',['pak','upk','vpk','bundle','assets','resource','resources','forge','wad','pck','arc','big','ucas','utoc','sav']],
+  ['Cache / log','🧹','#9aa36b','#4d5426',['log','tmp','temp','cache','etl','dmp','old','bak','nvph','blob','ldb','db-wal']],
+  ['Code / project','💻','#47d17d','#1d6b3c',['py','js','ts','c','cpp','h','cs','java','rs','go','html','css','flp','als','blend','unitypackage','db','sqlite']],
+];
+function catOf(name){ const ext=(name.includes('.')?name.split('.').pop():'').toLowerCase(); for(const c of CATS) if(c[4].includes(ext)) return {name:c[0],icon:c[1],c1:c[2],c2:c[3],ext}; return {name:'File',icon:'📁',c1:'#5b6275',c2:'#2c303b',ext}; }
+
+// ---------------------------------------------------------------- config
+let CFG = null;
+function setSelect(sel, v){
+  if(!sel || v==null) return;
+  if(![...sel.options].some(o=>+o.value===+v)){
+    const o=document.createElement('option'); o.value=v; o.textContent=fmtSize(v*1048576)+' and up'; sel.appendChild(o);
+  }
+  sel.value=String(v);
+}
+function applyConfig(){
+  if(!CFG) return;
+  const d = CFG.defaults || {};
+  const min = d.minMB ?? 500;
+  for(const id of ['optMin','wizMin','setMin']) setSelect($('#'+id), min);
+  for(const id of ['optOrder','wizOrder','setOrder']) if($('#'+id) && d.order) $('#'+id).value = d.order;
+  for(const [id,k] of [['optDl','skipDownloads'],['wizDl','skipDownloads'],['setDl','skipDownloads'],['optForget','forgetKeeps'],['wizForget','forgetKeeps'],['setForget','forgetKeeps']])
+    if($('#'+id) && typeof d[k]==='boolean') $('#'+id).checked = d[k];
+  const trash = (CFG.platform && CFG.platform.trash) || 'Recycle Bin';
+  $('#recycleLbl').textContent = `Move to the ${trash} instead (restorable, but no space is freed until you empty it)`;
+  $('#setTrash').textContent = trash;
+  $('#setDataDir').textContent = CFG.dataDir || '';
+  $('#setVersion').textContent = CFG.version || '';
+}
+async function saveWizard(extra={}){
+  const ai = {
+    enabled: $('#wizAiOn').checked,
+    model: $('#wizModel').value.trim(),
+    secondModel: $('#wizSecond').value.trim(),
+  };
+  const k = $('#wizKey').value.trim();
+  if(k) ai.apiKey = k;
+  const defaults = {
+    minMB: +$('#wizMin').value,
+    order: $('#wizOrder').value,
+    skipDownloads: $('#wizDl').checked,
+    forgetKeeps: $('#wizForget').checked,
+  };
+  CFG = await api('/api/config', {defaults, ai, ...extra});
+  applyConfig();
+}
+
+// ---------------------------------------------------------------- wizard
+let step = 0;
+function toggleAiFields(){ $('#wizAiFields').classList.toggle('dim', !$('#wizAiOn').checked); }
+function fillSummary(){
+  const min = +$('#wizMin').value;
+  const order = {size:'biggest first', accessed:'least recently touched first', modified:'oldest modified first'}[$('#wizOrder').value];
+  const ai = $('#wizAiOn').checked ? `On (${shortModel($('#wizModel').value.trim()) || 'default model'})` : 'Off — you can add a key later';
+  $('#wizSummary').innerHTML = `
+    <div><b>Files:</b> ${fmtSize(min*1048576)} and up, ${order}</div>
+    <div><b>Downloads:</b> ${$('#wizDl').checked?'skipped':'included'}</div>
+    <div><b>Kept files:</b> ${$('#wizForget').checked?'shown again on re-import':'hidden'}</div>
+    <div><b>AI summaries:</b> ${esc(ai)}</div>`;
+}
+function setStep(n){
+  step = n;
+  $$('#welcomeScreen [data-step]').forEach(s=>s.classList.toggle('hidden', +s.dataset.step!==n));
+  $$('#wizDots i').forEach((d,i)=>d.classList.toggle('on', i<=n));
+  $('#wizBack').style.visibility = n===0 ? 'hidden' : 'visible';
+  $('#wizSkipAi').classList.toggle('hidden', n!==3);
+  $('#wizNext').textContent = n===4 ? 'Start importing →' : 'Continue';
+  $('#wizStepNo').textContent = `Step ${n+1} of 5`;
+  if(n===3) toggleAiFields();
+  if(n===4) fillSummary();
+  $('#welcomeScreen').scrollTop = 0;
+}
+function renderWizard(){
+  const d = CFG.defaults || {};
+  setSelect($('#wizMin'), d.minMB ?? 500);
+  $('#wizOrder').value = d.order || 'size';
+  $('#wizDl').checked = d.skipDownloads !== false;
+  $('#wizForget').checked = d.forgetKeeps !== false;
+  $('#wizAiOn').checked = !!(CFG.aiEnabled && CFG.hasKey);
+  $('#wizModel').value = CFG.model || '';
+  $('#wizSecond').value = CFG.secondModel || '';
+  $('#wizKey').value = '';
+  $('#wizKey').placeholder = CFG.hasKey ? `Saved: ${CFG.keyHint} — paste a new key to replace` : 'sk-or-v1-…';
+  toggleAiFields();
+  setStep(0);
+}
+async function wizNext(){
+  try{
+    if(step===3){
+      if($('#wizAiOn').checked && !$('#wizKey').value.trim() && !CFG.hasKey){
+        toast('Paste a key, or switch AI off to skip it.'); return;
+      }
+      await saveWizard();
+      if(step<4){ setStep(4); return; }
+    } else if(step===2){
+      await saveWizard();
+    }
+    if(step<4) setStep(step+1);
+    else await finishWizard();
+  }catch(e){ toast(e.message); }
+}
+async function finishWizard(){
+  await saveWizard({onboarded:true});
+  toast('Setup complete');
+  show('importScreen');
+  loadSuggest();
+  showResume();
+}
+$('#wizNext').onclick = wizNext;
+$('#wizBack').onclick = () => step>0 && setStep(step-1);
+$('#wizSkipAi').onclick = async () => {
+  $('#wizAiOn').checked = false; toggleAiFields();
+  try{ await saveWizard(); }catch(e){}
+  setStep(4);
+};
+$('#wizAiOn').onchange = toggleAiFields;
+$('#wizTest').onclick = () => testKey('#wizKey','#wizTestMsg');
+$('#bHow').onclick = () => $('#howTo').classList.toggle('hidden');
+
+async function testKey(inputSel, msgSel){
+  const el = $(msgSel); el.className='statusLine'; el.textContent='Checking…';
+  try{
+    const r = await api('/api/config/test', {apiKey: $(inputSel).value.trim()});
+    el.className = 'statusLine ok';
+    el.textContent = r.ok ? `Key works${r.label?' · '+r.label:''}` : 'Key rejected';
+  }catch(e){ el.className='statusLine bad'; el.textContent=e.message; }
+}
+
+// ---------------------------------------------------------------- settings
+let lastScreen = 'importScreen';
+async function openSettings(section){
+  const v = visible();
+  if(v && v!=='settingsScreen') lastScreen = v;
+  renderSettings();
+  show('settingsScreen');
+  if(section==='ai') setTimeout(()=>$('#secAI').scrollIntoView({behavior:'smooth',block:'start'}),40);
+}
+function closeSettings(){
+  show(lastScreen || 'importScreen');
+  if(lastScreen==='importScreen') showResume();
+}
+function renderSettings(){
+  const d = CFG.defaults || {};
+  setSelect($('#setMin'), d.minMB ?? 500);
+  $('#setOrder').value = d.order || 'size';
+  $('#setDl').checked = d.skipDownloads !== false;
+  $('#setForget').checked = d.forgetKeeps !== false;
+  $('#setAiOn').checked = !!CFG.aiEnabled;
+  $('#setModel').value = CFG.model || '';
+  $('#setSecond').value = CFG.secondModel || '';
+  $('#setKey').value = '';
+  $('#setKey').placeholder = CFG.hasKey ? `Saved: ${CFG.keyHint} — paste a new key to replace` : 'sk-or-v1-…';
+  const st = $('#setAiStatus');
+  st.className = 'statusLine';
+  st.textContent = !CFG.hasKey ? 'No key saved — AI summaries are off.'
+    : CFG.aiEnabled ? `AI is on · key ${CFG.keyHint}` : `AI is off · key saved (${CFG.keyHint})`;
+  $('#setTestMsg').textContent = '';
+  $('#bRemoveKey').disabled = !CFG.hasKey;
+  applyConfig();
+}
+$('#bSettings').onclick = () => openSettings();
+$('#bSettingsBack').onclick = closeSettings;
+$('#bSaveGeneral').onclick = async () => {
+  try{
+    CFG = await api('/api/config', {defaults:{
+      minMB:+$('#setMin').value, order:$('#setOrder').value,
+      skipDownloads:$('#setDl').checked, forgetKeeps:$('#setForget').checked}});
+    applyConfig(); toast('Preferences saved');
+  }catch(e){ toast(e.message); }
+};
+$('#bSaveAI').onclick = async () => {
+  const ai = {enabled:$('#setAiOn').checked, model:$('#setModel').value.trim(), secondModel:$('#setSecond').value.trim()};
+  const k = $('#setKey').value.trim(); if(k) ai.apiKey = k;
+  if(ai.enabled && !k && !CFG.hasKey){ toast('Paste an OpenRouter key first, or switch AI off.'); return; }
+  try{ CFG = await api('/api/config', {ai}); renderSettings(); toast('AI settings saved'); }
+  catch(e){ toast(e.message); }
+};
+$('#bTestAI').onclick = () => testKey('#setKey','#setTestMsg');
+$('#bRemoveKey').onclick = async () => {
+  if(!await modal({icon:'🔑',title:'Remove the saved API key?',html:'AI summaries and second opinions stop working until you add a key again.',yes:'Remove key',red:true})) return;
+  try{ CFG = await api('/api/config', {ai:{clearKey:true, enabled:false}}); renderSettings(); toast('Key removed'); }
+  catch(e){ toast(e.message); }
+};
+$('#bClearSwipes').onclick = async () => {
+  if(!await modal({icon:'↺',title:'Clear swipe history?',html:'Your imported file list stays, but every keep/delete choice and the cursor reset. Files already deleted stay deleted.',yes:'Clear history'})) return;
+  try{ await api('/api/reset', {mode:'swipes'}); status = await api('/api/status'); updatePills(status); closeSettings(); toast('Swipe history cleared'); }
+  catch(e){ toast(e.message); }
+};
+$('#bWipe').onclick = async () => {
+  if(!await modal({icon:'🧨',title:'Delete all imported data?',html:'This erases the imported CSV data, swipe history and AI caches from this PC. Your settings and API key stay. Files already deleted stay deleted.',yes:'Delete data',red:true})) return;
+  try{ await api('/api/reset', {mode:'all'}); status = await api('/api/status'); updatePills(status); cur = nxt = null;
+    closeSettings(); show('importScreen'); loadSuggest(); toast('Imported data cleared'); }
+  catch(e){ toast(e.message); }
+};
+$('#logo').onclick = () => { if(CFG?.onboarded && status?.state==='ready' && status.count) startSwiping(false); else show('importScreen'); };
+
+// ---------------------------------------------------------------- state
+let status = null, cur = null, nxt = null, busy = false;
+function updatePills(s){
+  status = s;
+  const ready = s.state==='ready' && s.count>0;
+  for(const id of ['pPos','pQueue','bImport','bFinish']) $('#'+id).classList.toggle('hidden', !ready);
+  if(!ready) return;
+  const pos = cur ? cur.idx+1 : Math.min(s.cursor+1, s.count);
+  $('#pPos').innerHTML = `Card <b>${nf.format(pos)}</b> / ${nf.format(s.count)}`;
+  $('#pQueue').innerHTML = `🗑 <b>${nf.format(s.queueCount)}</b> queued · <b>${fmtSize(s.queueBytes)}</b>`;
+}
+
+// ---------------------------------------------------------------- import
+async function loadSuggest(){
+  const list = await api('/api/suggest');
+  if(!list.length) return;
+  $('#found').classList.remove('hidden');
+  $('#foundList').innerHTML = list.map(f=>`<button class="foundItem" data-path="${esc(f.path)}"><span>📊</span><span style="flex:1"><div>${esc(f.name)}</div><div class="meta">${fmtSize(f.size)} · exported ${ago(f.mtime)}</div></span><span>Import →</span></button>`).join('');
+  $('#foundList').querySelectorAll('.foundItem').forEach(b=>b.onclick=()=>importPath(b.dataset.path));
+}
+const opts = () => ({minMB:+$('#optMin').value, order:$('#optOrder').value, skipDownloads:$('#optDl').checked, forgetKeeps:$('#optForget').checked});
+function startProgress(){ $('#impErr').classList.add('hidden'); $('#prog').classList.remove('hidden'); $('#resume').classList.add('hidden'); }
+let pollT = null;
+function pollImport(){
+  clearInterval(pollT);
+  pollT = setInterval(async()=>{
+    const s = await api('/api/status');
+    const pct = s.total ? Math.min(100, s.bytes/s.total*100) : 0;
+    $('#progBar').style.width = pct+'%';
+    $('#progTxt').textContent = s.state==='importing'
+      ? `Reading… ${pct.toFixed(0)}% · ${nf.format(s.rows)} rows · ${nf.format(s.parsedKept)} candidate files`
+      : '';
+    if(s.state==='ready'){
+      clearInterval(pollT); $('#prog').classList.add('hidden'); updatePills(s);
+      if(!s.count){
+        $('#impErr').textContent = 'No files matched. Try a lower size limit, or check that the CSV came from WizTree.';
+        $('#impErr').classList.remove('hidden'); show('importScreen'); showResume(); return;
+      }
+      toast(`Imported ${nf.format(s.count)} files`); startSwiping(true);
+    }
+    if(s.state==='error'){ clearInterval(pollT); $('#prog').classList.add('hidden'); $('#impErr').textContent = s.error; $('#impErr').classList.remove('hidden'); }
+  }, 400);
+}
+async function importPath(p){
+  try{ startProgress(); await api('/api/import', {path:p, ...opts()}); pollImport(); }
+  catch(e){ $('#prog').classList.add('hidden'); $('#impErr').textContent=e.message; $('#impErr').classList.remove('hidden'); }
+}
+async function importFile(file){
+  startProgress(); pollImport();
+  const o = opts();
+  const q = `minMB=${o.minMB}&order=${o.order}&skipDownloads=${o.skipDownloads?1:0}&forgetKeeps=${o.forgetKeeps?1:0}`;
+  try{ await fetch('/api/upload?'+q, {method:'POST', headers:{'X-Filename':encodeURIComponent(file.name)}, body:file}); }
+  catch(e){ /* poller reports errors */ }
+}
+$('#drop').onclick = () => $('#fileIn').click();
+$('#fileIn').onchange = e => e.target.files[0] && importFile(e.target.files[0]);
+$('#drop').ondragover = e => { e.preventDefault(); $('#drop').classList.add('over'); };
+$('#drop').ondragleave = () => $('#drop').classList.remove('over');
+$('#drop').ondrop = e => { e.preventDefault(); $('#drop').classList.remove('over'); const f=e.dataTransfer.files[0]; if(f) importFile(f); };
+$('#bPath').onclick = () => $('#pathIn').value.trim() && importPath($('#pathIn').value.trim());
+$('#pathIn').onkeydown = e => e.key==='Enter' && $('#bPath').click();
+$('#bImport').onclick = () => { show('importScreen'); showResume(); };
+$('#bResume').onclick = () => startSwiping(false);
+function showResume(){
+  if(status && status.state==='ready' && status.count){
+    $('#resume').classList.remove('hidden');
+    $('#resumeTxt').textContent = `You have a session going: ${nf.format(status.count)} files, ${nf.format(status.queueCount)} queued for deletion.`;
+  } else {
+    $('#resume').classList.add('hidden');
+  }
+}
+
+// ---------------------------------------------------------------- cards
+function cardHTML(c){
+  const k = catOf(c.name);
+  const chips = [...c.hints.map(h=>`<span class="chip warn">${esc(h)}</span>`), ...c.attrs.filter(a=>a!=='Archive').map(a=>`<span class="chip">${esc(a)}</span>`)];
+  const same = c.sameName.length ? c.sameName.map(f=>`<div class="rel"><span>${esc(f.name)}</span><span>${fmtSize(f.size)}</span></div>`).join('') : '<div class="empty">No other files share this name.</div>';
+  const big = c.biggest.length ? c.biggest.map(f=>`<div class="rel"><span>${esc(f.name)}</span><span>${fmtSize(f.size)}</span></div>`).join('') : '<div class="empty">Nothing else in this folder.</div>';
+  return `
+  <div class="stamp keep">KEEP</div><div class="stamp nope">DELETE</div>
+  <div class="hero" style="--c1:${k.c1};--c2:${k.c2}">
+    <div class="icon">${k.icon}</div>
+    <div class="cat">${esc(k.name)}${k.ext?`<span class="ext">.${esc(k.ext)}</span>`:''}</div>
+    <div class="bigsize">${fmtSize(c.size)}</div>
+  </div>
+  <div class="cbody">
+    <div data-ai></div>
+    <div data-second></div>
+    <h2 class="name">${esc(c.name)}</h2>
+    <div class="loc mono">${esc(c.folder)}</div>
+    <div class="actions">
+      <button class="btn" data-act="open">📂 Open file location</button>
+      <button class="btn" data-act="copy">Copy path</button>
+    </div>
+    ${chips.length?`<div class="chips">${chips.join('')}</div>`:''}
+    <dl class="facts">
+      <dt>Size</dt><dd>${fmtSize(c.size)} <span class="ago">(${nf.format(c.size)} bytes)</span></dd>
+      <dt>Modified</dt><dd>${fmtDate(c.modified)} <span class="ago">· ${ago(c.modified)}</span></dd>
+      <dt>Last touched</dt><dd>${fmtDate(c.accessed)} <span class="ago">· ${ago(c.accessed)}</span></dd>
+      <dt>Created</dt><dd>${fmtDate(c.created)} <span class="ago">· ${ago(c.created)}</span></dd>
+      <dt>Type</dt><dd>${esc(k.name)}${k.ext?` (.${esc(k.ext)})`:''}</dd>
+      <dt>Lives under</dt><dd>${esc(c.area)}</dd>
+    </dl>
+    <div class="sect">
+      <h4>Related files (same name)</h4>${same}
+    </div>
+    <div class="sect" style="margin-top:12px">
+      <h4>Same folder · ${nf.format(c.folderFiles)}${c.folderTruncated?'+':''} files · ${nf.format(c.folderDirs)} subfolders · ${fmtSize(c.folderBytes)}</h4>${big}
+    </div>
+  </div>`;
+}
+const VERDICT = {'critical':['critical','⛔ Critical'], 'useful':['useful','✓ Useful'], 'not useful':['notuseful','🗑 Not useful'], 'unsure':['unsure','? Unsure']};
+function aiInner(ai){
+  if(ai.pending) return `<div class="vrow"><span class="verdict">Thinking…</span></div><div class="sum">Summarising the next batch of files…</div>`;
+  if(ai.error) return `<div class="vrow"><span class="verdict">No summary</span><button class="retry" data-retry>retry</button></div><div class="sum" style="font-size:13px;color:var(--muted)">${esc(ai.error)}</div>`;
+  const v = VERDICT[ai.verdict] || VERDICT.unsure;
+  return `<div class="vrow"><span class="verdict">${v[1]}</span><span class="model">${esc(shortModel(ai.model))}</span></div><div class="sum">${esc(ai.summary)}</div>${ai.impact?`<div class="imp"><b>If deleted:</b> ${esc(ai.impact)}</div>`:''}`;
+}
+function paintAI(el, ai){
+  const box = el.querySelector('[data-ai]'); if(!box) return;
+  if(!ai || ai.disabled){
+    box.className = 'aiOff';
+    box.innerHTML = `<span>AI summaries are off.</span><button data-ai-settings>Set up AI</button>`;
+    box.querySelector('[data-ai-settings]').onclick = () => openSettings('ai');
+    return;
+  }
+  const v = ai.pending ? 'pending' : (ai.error ? 'unsure' : (VERDICT[ai.verdict]||VERDICT.unsure)[0]);
+  box.className = 'ai ' + v;
+  box.innerHTML = aiInner(ai);
+  const rb = box.querySelector('[data-retry]');
+  if(rb) rb.onclick = () => { paintAI(el, {pending:true}); watchAI(el._card, el, true); };
+}
+async function watchAI(c, el, retry){
+  paintAI(el, c.ai);
+  if(!c.ai || c.ai.disabled || (c.ai && !c.ai.pending && !retry)) return;
+  for(let n=0; n<120; n++){
+    if(n>0 && !el.isConnected) return;          // card swiped away
+    try{ c.ai = await api(`/api/summary?idx=${c.idx}${retry?'&retry=1':''}`); }catch(e){ c.ai = {error:e.message}; }
+    retry = false;
+    paintAI(el, c.ai);
+    if(!c.ai.pending) return;
+    await new Promise(r=>setTimeout(r,700));
+  }
+}
+function secondInner(s){
+  if(!s || s.disabled) return '';
+  const who = shortModel(CFG.secondModel) || 'Second opinion';
+  if(s.none) return `<button class="secondBtn" data-second-go>🔍 Second opinion${CFG.secondModel?` · ${esc(who)}`:''} <span style="opacity:.6">(S)</span></button>`;
+  if(s.pending) return `<div class="second pending"><div class="vrow"><span class="who">${esc(who)}</span><span class="tag" data-timer>thinking… 0s</span></div><div class="what">Taking a longer look at this file and everything around it. Usually 20–60 s, and you can keep swiping meanwhile.</div></div>`;
+  if(s.error) return `<div class="second"><div class="vrow"><span class="who">${esc(who)}</span><span class="tag disagree">failed</span></div><div class="what" style="font-size:13px;color:var(--muted)">${esc(s.error)}</div></div><button class="secondBtn" data-second-go>Try again</button>`;
+  const v = VERDICT[s.verdict] || VERDICT.unsure;
+  return `<div class="second"><div class="vrow"><span class="who">Second opinion</span><span class="verdict" style="${verdictStyle(s.verdict)}">${v[1]}</span>
+    <span class="tag ${s.agrees?'agree':'disagree'}">${s.agrees?'agrees':'disagrees'}</span>${s.confidence?`<span class="tag">${esc(s.confidence)} confidence</span>`:''}</div>
+    ${s.recommendation?`<div class="rec" style="margin:0 0 8px"><b>Recommendation:</b> ${esc(s.recommendation)}</div>`:''}
+    <div class="what">${esc(s.what)}</div>
+    ${s.reasons&&s.reasons.length?`<ul>${s.reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+    <div class="meta">${esc(shortModel(s.model))} · thought for ${s.secs}s${s.cost?` · $${(+s.cost).toFixed(4)}`:''}</div></div>`;
+}
+function verdictStyle(v){ return {'critical':'background:var(--nope);color:#fff','useful':'background:var(--keep);color:#06210f','not useful':'background:#ffc46b;color:#2b1d00'}[v] || 'background:#3a3f4c;color:var(--text)'; }
+function paintSecond(el, s){
+  const box = el.querySelector('[data-second]'); if(!box) return;
+  box.innerHTML = secondInner(s);
+  const go = box.querySelector('[data-second-go]');
+  if(go) go.onclick = () => askSecond(el._card, el);
+}
+async function askSecond(c, el){
+  const resume = !!(c.second && c.second.pending);   // already running on the server
+  if(!c._t0) c._t0 = Date.now();
+  c.second = {pending:true}; paintSecond(el, c.second);
+  let start = !resume;
+  for(let n=0; n<400; n++){
+    try{ c.second = await api(`/api/second?idx=${c.idx}${start?'&start=1':''}`); }catch(e){ c.second = {error:e.message}; }
+    start = false;
+    if(!el.isConnected) return;   // swiped/re-rendered: server keeps going, a fresh card resumes polling
+    paintSecond(el, c.second);
+    const t = el.querySelector('[data-timer]'); if(t) t.textContent = `thinking… ${Math.round((Date.now()-c._t0)/1000)}s`;
+    if(!c.second.pending){ if(!c.second.error) toast('Second opinion ready'); return; }
+    await new Promise(r=>setTimeout(r,1500));
+  }
+}
+function makeCard(c, back){
+  const el = document.createElement('div');
+  el.className = 'card' + (back?' back':'');
+  el.innerHTML = cardHTML(c);
+  el._card = c;
+  watchAI(c, el);
+  paintSecond(el, c.second);
+  if(c.second && c.second.pending) askSecond(c, el);
+  el.querySelector('[data-act=open]').onclick = () => openLoc(c.path);
+  el.querySelector('[data-act=copy]').onclick = () => { navigator.clipboard.writeText(c.path); toast('Path copied'); };
+  return el;
+}
+async function openLoc(p){ try{ await api('/api/open',{path:p}); }catch(e){ toast(e.message); } }
+
+function renderDeck(){
+  const deck = $('#deck'); deck.innerHTML = '';
+  $('#controls').classList.toggle('hidden', !cur);
+  if(!cur){
+    deck.innerHTML = `<div class="card" style="cursor:default"><div class="doneBox"><div class="big">🎉</div><h2>That's every file</h2><p>${nf.format(status.queueCount)} files (${fmtSize(status.queueBytes)}) are waiting in the delete queue.</p>
+      <p style="font-size:13px">This round had ${nf.format(status.count)} files (${status.options && status.options.minMB ? fmtSize(status.options.minMB*1048576)+' and up' : ''}). ${status.kept?`${nf.format(status.kept)} of your past "keep" choices are hidden.`:''}</p>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:center;margin-top:14px">
+        ${status.queueCount?'<button class="btn primary" onclick="openReview()">Review delete queue</button>':''}
+        <button class="btn ${status.queueCount?'':'primary'}" onclick="newImport()">Import a CSV / lower the size limit</button>
+        ${status.kept?'<button class="btn" onclick="resetKeeps()">Go through the files I kept again</button>':''}
+      </div></div></div>`;
+    return;
+  }
+  if(nxt) deck.appendChild(makeCard(nxt, true));
+  const el = makeCard(cur, false);
+  deck.appendChild(el);
+  attachDrag(el);
+  updatePills(status);
+}
+function newImport(){ show('importScreen'); showResume(); }
+async function resetKeeps(){ status = await api('/api/reset_keeps', {}); startSwiping(true); }
+async function fetchNext(from){ const c = await api('/api/next?from='+from); return c.done ? null : c; }
+async function startSwiping(fresh){
+  show('swipeScreen');
+  status = await api('/api/status');
+  cur = await fetchNext(fresh ? 0 : status.cursor);
+  nxt = cur ? await fetchNext(cur.idx+1) : null;
+  renderDeck();
+}
+
+function attachDrag(el){
+  let sx=0, sy=0, dx=0, dy=0, on=false;
+  const keep = el.querySelector('.stamp.keep'), nope = el.querySelector('.stamp.nope');
+  el.addEventListener('pointerdown', e=>{
+    if(e.button!==0 || e.target.closest('button')) return;
+    on=true; sx=e.clientX; sy=e.clientY; dx=dy=0;
+    el.setPointerCapture(e.pointerId); el.style.transition='none'; el.classList.add('dragging');
+  });
+  el.addEventListener('pointermove', e=>{
+    if(!on) return;
+    dx=e.clientX-sx; dy=e.clientY-sy;
+    el.style.transform=`translate(${dx}px,${dy}px) rotate(${dx/16}deg)`;
+    keep.style.opacity=Math.max(0,Math.min(1,dx/110)); nope.style.opacity=Math.max(0,Math.min(1,-dx/110));
+  });
+  const end = ()=>{
+    if(!on) return; on=false; el.classList.remove('dragging');
+    if(Math.abs(dx)>120) decide(dx>0?'keep':'delete', dy);
+    else { el.style.transition='transform .25s cubic-bezier(.2,.9,.3,1.3)'; el.style.transform=''; keep.style.opacity=nope.style.opacity=0; }
+  };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+
+async function decide(d, dy=0){
+  if(busy || !cur) return; busy = true;
+  const el = $('#deck .card:not(.back)');
+  const dir = d==='keep'?1:-1;
+  if(el){
+    el.querySelector(d==='keep'?'.stamp.keep':'.stamp.nope').style.opacity=1;
+    el.style.transition='transform .35s ease-in';
+    el.style.transform=`translate(${dir*window.innerWidth}px,${dy}px) rotate(${dir*30}deg)`;
+  }
+  const back = $('#deck .card.back');
+  if(back){ back.style.transform='none'; back.style.filter='none'; }
+  try{
+    const decided = cur;
+    const [s] = await Promise.all([api('/api/decide',{idx:decided.idx, decision:d}), new Promise(r=>setTimeout(r,280))]);
+    status = s;
+    cur = nxt;
+    nxt = cur ? await fetchNext(cur.idx+1) : null;
+    renderDeck();
+  } catch(e){ toast(e.message); }
+  busy = false;
+}
+async function undo(){
+  if(busy) return; busy = true;
+  try{ const r = await api('/api/undo',{}); status = r; nxt = cur; cur = await fetchNext(r.idx); if(nxt && cur && nxt.idx===cur.idx) nxt = await fetchNext(cur.idx+1); renderDeck(); toast('Undone'); }
+  catch(e){ toast(e.message); }
+  busy = false;
+}
+$('#bKeep').onclick = () => decide('keep');
+$('#bNope').onclick = () => decide('delete');
+$('#bUndo').onclick = undo;
+document.addEventListener('keydown', e=>{
+  if($('#swipeScreen').classList.contains('hidden') || $('#modalRoot').children.length) return;
+  if(e.target.matches('input,textarea,select') || e.target.isContentEditable) return;
+  if(e.key==='ArrowRight') decide('keep');
+  else if(e.key==='ArrowLeft') decide('delete');
+  else if(e.key==='z'||e.key==='Z'||e.key==='Backspace') undo();
+  else if((e.key==='o'||e.key==='O') && cur) openLoc(cur.path);
+  else if((e.key==='s'||e.key==='S') && cur){ const el=$('#deck .card:not(.back)'); if(el && (!cur.second || cur.second.none || cur.second.error)) askSecond(cur, el); }
+});
+
+// ---------------------------------------------------------------- review + delete
+$('#bFinish').onclick = () => openReview();
+$('#bBack').onclick = () => startSwiping(false);
+async function openReview(keepResults){
+  show('reviewScreen');
+  if(!keepResults) $('#results').innerHTML='';
+  const q = await api('/api/queue');
+  status = await api('/api/status'); updatePills(status);
+  const total = q.reduce((a,x)=>a+x.size,0);
+  $('#qTotal').innerHTML = q.length ? `<b>${nf.format(q.length)}</b> files · <b>${fmtSize(total)}</b> to free` : 'The queue is empty. Swipe left on files to add them.';
+  $('#bDeleteAll').disabled = !q.length;
+  $('#bDeleteAll').textContent = q.length ? `Delete all (${nf.format(q.length)})` : 'Delete all';
+  $('#qList').innerHTML = q.map((x,i)=>`<div class="qrow"><div><div class="n">${esc(x.name)}</div><div class="p mono">${esc(x.folder)}</div></div><div class="s">${fmtSize(x.size)}</div><button class="btn" data-open="${i}">📂</button><button class="btn" data-keep="${i}">Keep it</button></div>`).join('');
+  $('#qList').classList.toggle('hidden', !q.length);
+  document.querySelector('.reviewBar').classList.toggle('hidden', !q.length);
+  $('#qList').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>openLoc(q[b.dataset.open].path));
+  $('#qList').querySelectorAll('[data-keep]').forEach(b=>b.onclick=async()=>{ await api('/api/unqueue',{path:q[b.dataset.keep].path}); openReview(true); });
+}
+function modal({icon,title,html,yes,no='Cancel',red}){
+  return new Promise(res=>{
+    $('#modalRoot').innerHTML = `<div class="modalBg"><div class="modal ${red?'red':''}"><div class="big">${icon}</div><h2>${title}</h2><p>${html}</p><div class="row"><button class="btn" id="mNo">${no}</button><button class="btn ${red?'danger':'primary'}" id="mYes">${yes}</button></div></div></div>`;
+    const close = v => { $('#modalRoot').innerHTML=''; res(v); };
+    $('#mNo').onclick = () => close(false); $('#mYes').onclick = () => close(true);
+    $('#mNo').focus();
+  });
+}
+$('#bDeleteAll').onclick = async () => {
+  const q = await api('/api/queue'); if(!q.length) return;
+  const total = fmtSize(q.reduce((a,x)=>a+x.size,0));
+  const rec = $('#optRecycle').checked;
+  const trash = (CFG.platform && CFG.platform.trash) || 'Recycle Bin';
+  const verb = rec ? `send to the ${trash}` : 'permanently delete';
+  if(!await modal({icon:'🗑️', title:`Delete ${nf.format(q.length)} files?`, html:`You're about to ${verb} <b>${nf.format(q.length)} files</b> (<b>${total}</b>).`, yes:'Continue'})) return;
+  if(!await modal({icon:'⚠️', title:'Are you sure?', html: rec ? `They'll go to the ${trash}. Last chance to back out.` : `This <b>can't be undone</b>. The files skip the ${trash} and are gone for good.`, yes:`Yes, delete ${nf.format(q.length)} files`, no:'No, go back', red:true})) return;
+  $('#bDeleteAll').disabled = true; $('#bDeleteAll').textContent = 'Deleting…';
+  try{
+    const r = await api('/api/delete',{recycle:rec});
+    const free = Object.entries(r.free).map(([d,v])=>`${d} now has ${fmtSize(v.free)} free`).join(' · ');
+    $('#results').innerHTML = `<div class="results"><div class="ok">✓ ${r.recycled?'Moved to trash':'Deleted'} ${nf.format(r.deleted.length)} files · ${fmtSize(r.freed)} ${r.recycled?'moved to the '+trash:'freed'}</div>
+      <div style="color:var(--muted);font-size:13px;margin-top:4px">${free}${r.gone.length?` · ${r.gone.length} were already gone`:''}</div>
+      ${r.failed.length?`<div class="bad" style="margin-top:10px">${r.failed.length} couldn't be deleted (they stay in the queue):</div><ul>${r.failed.map(f=>`<li><span class="mono">${esc(f.path)}</span> · ${esc(f.error)}</li>`).join('')}</ul>`:''}</div>`;
+  }catch(e){ toast(e.message); }
+  openReview(true);
+};
+
+// ---------------------------------------------------------------- boot
+(async()=>{
+  try{ CFG = await api('/api/config'); }
+  catch(e){ toast(e.message); CFG = {onboarded:true, defaults:{}, platform:{}, model:'', secondModel:''}; }
+  applyConfig();
+  status = await api('/api/status');
+  updatePills(status);
+  if(!CFG.onboarded){ renderWizard(); show('welcomeScreen'); return; }
+  loadSuggest();
+  if(status.state==='importing'){ startProgress(); pollImport(); }
+  else if(status.state==='ready' && status.count) startSwiping(false);
+  else show('importScreen');
+})();
+</script>
+</body>
+</html>

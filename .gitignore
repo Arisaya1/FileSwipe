@@ -1,0 +1,14 @@
+# personal data - never commit
+data/
+config.json
+*.pkl
+*.jsonl
+summaries.json
+second_opinions.json
+state.json
+*.csv
+# build junk
+__pycache__/
+build/
+dist/
+*.spec

@@ -179,6 +179,101 @@ POSIX_PROTECTED_TOP = {"etc", "bin", "sbin", "usr", "lib", "lib64", "boot", "dev
                        "sys", "var", "private", "System", "Library", "Applications", "cores", "opt"}
 ATTR_READONLY, ATTR_HIDDEN, ATTR_SYSTEM = 0x1, 0x2, 0x4
 
+# ---------------------------------------------------------------- never-delete list
+# Hard-coded and not configurable. A file matching anything here never becomes a card, can't be
+# queued, and is refused again at the moment of deletion, wherever it lives on any drive.
+# Each entry says why. Matching is case-insensitive.
+
+# Exact file names (anywhere).
+NEVER_DELETE_NAMES = {
+    # Windows memory / boot files: deleting breaks booting, sleep or crash recovery
+    "pagefile.sys": "Windows page file",
+    "hiberfil.sys": "Windows hibernation file",
+    "swapfile.sys": "Windows swap file",
+    "dumpstack.log": "Windows boot log",
+    "dumpstack.log.tmp": "Windows boot log",
+    "bootmgr": "Windows boot manager",
+    "bootnxt": "Windows boot manager",
+    "bootsect.bak": "boot sector backup",
+    "bcd": "Windows boot configuration",
+    "ntldr": "Windows boot loader",
+    "ntdetect.com": "Windows boot loader",
+    "boot.ini": "Windows boot configuration",
+    # registry hives: deleting breaks your Windows account
+    "ntuser.dat": "your Windows account settings (registry)",
+    "ntuser.ini": "your Windows account settings",
+    "usrclass.dat": "your Windows account settings (registry)",
+    # WSL / Docker / Hyper-V system disks: deleting wipes the whole Linux install or containers
+    "ext4.vhdx": "a WSL Linux install (everything inside it would be lost)",
+    "docker_data.vhdx": "Docker's data disk (all images and containers)",
+    "swap.vhdx": "a WSL swap disk",
+    # crypto wallets: irreplaceable money
+    "wallet.dat": "a cryptocurrency wallet",
+    "key4.db": "saved browser passwords",
+    "logins.json": "saved browser passwords",
+    "login data": "saved browser passwords",
+}
+# Name prefixes (registry hive logs etc: NTUSER.DAT.LOG1, NTUSER.DAT{guid}.TM.blf ...).
+NEVER_DELETE_PREFIXES = {
+    "ntuser.dat": "your Windows account settings (registry)",
+    "usrclass.dat": "your Windows account settings (registry)",
+}
+# Extensions (anywhere). Files people can't get back once they're gone.
+NEVER_DELETE_EXTS = {
+    ".kdbx": "a password database (KeePass)",
+    ".kdb": "a password database (KeePass)",
+    ".1pif": "a password vault export (1Password)",
+    ".opvault": "a password vault (1Password)",
+    ".pst": "an Outlook mailbox archive",
+    ".bek": "a BitLocker recovery key",
+    ".pfx": "a security certificate with its private key",
+    ".p12": "a security certificate with its private key",
+    ".ppk": "an SSH private key",
+    ".gpg": "an encrypted file / private key",
+    ".asc": "an encryption key",
+    ".keystore": "an app signing key (losing it means you can never update the app)",
+    ".jks": "an app signing key (losing it means you can never update the app)",
+    ".wallet": "a cryptocurrency wallet",
+}
+# Folder names: anything inside a folder with one of these names (at any depth).
+NEVER_DELETE_DIRS = {
+    ".ssh": "SSH keys",
+    ".gnupg": "encryption keys",
+    "system volume information": "Windows restore points",
+    "$recycle.bin": "the Recycle Bin",
+    "windowsapps": "Microsoft Store apps",
+    "winsxs": "Windows components",
+    "system32": "Windows system files",
+    "syswow64": "Windows system files",
+    "efi": "boot files",
+    "recovery": "Windows recovery files",
+    ".git": "a project's version history",
+    "electrum": "a cryptocurrency wallet",
+    "exodus": "a cryptocurrency wallet",
+    "keystore": "cryptocurrency or signing keys",
+}
+
+
+def never_delete_reason(path):
+    """Why this path is on the hard-coded never-delete list, or None."""
+    p = path.replace("/", "\\").lower()
+    parts = [x for x in p.split("\\") if x]
+    if not parts:
+        return None
+    name = parts[-1]
+    if name in NEVER_DELETE_NAMES:
+        return NEVER_DELETE_NAMES[name]
+    for pre, why in NEVER_DELETE_PREFIXES.items():
+        if name.startswith(pre):
+            return why
+    ext = os.path.splitext(name)[1]
+    if ext in NEVER_DELETE_EXTS:
+        return NEVER_DELETE_EXTS[ext]
+    for folder in parts[:-1]:
+        if folder in NEVER_DELETE_DIRS:
+            return NEVER_DELETE_DIRS[folder]
+    return None
+
 
 def norm(p):
     return os.path.normcase(os.path.normpath(p))
@@ -190,6 +285,9 @@ DOWNLOADS_N = norm(DOWNLOADS) + os.sep
 
 
 def protected_reason(path, attrs=0):
+    why = never_delete_reason(path)
+    if why:
+        return f"never-delete list: {why}"
     n = norm(path)
     if n.startswith(ROOT_N) or n.startswith(DATA_N):
         return "part of FileSwipe itself"
@@ -438,7 +536,7 @@ def next_card(start):
     dec = STATE["decisions"]
     while i < len(CANDS):
         p = CANDS[i][0]
-        if p not in dec:
+        if p not in dec and not never_delete_reason(p):
             try:
                 return card(i)
             except FileNotFoundError:
@@ -497,7 +595,7 @@ def queue_items():
     sizes = {c[0]: c[1] for c in CANDS}
     items = []
     for p, d in STATE["decisions"].items():
-        if d == "delete":
+        if d == "delete" and not never_delete_reason(p):
             items.append({"path": p, "name": os.path.basename(p), "folder": os.path.dirname(p),
                           "size": sizes.get(p, 0)})
     items.sort(key=lambda x: -x["size"])
@@ -1099,6 +1197,8 @@ class Handler(BaseHTTPRequestHandler):
                 if d not in ("keep", "delete") or not 0 <= i < len(CANDS):
                     return self.send_json({"error": "bad request"}, 400)
                 p = CANDS[i][0]
+                if d == "delete" and never_delete_reason(p):
+                    return self.send_json({"error": f"Can't delete this: {never_delete_reason(p)}."}, 400)
                 STATE["history"].append([i, p, STATE["decisions"].get(p)])
                 STATE["history"] = STATE["history"][-500:]
                 STATE["decisions"][p] = d

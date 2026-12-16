@@ -4,29 +4,34 @@ Swipe through the biggest files on your PC like a dating app. Swipe right to kee
 
 ![Setup screen](docs/welcome.png)
 
-## Setup (Windows, about 5 minutes)
+## Setup (Windows, about 3 minutes)
 
 ### 1. Get FileSwipe
 Download **[FileSwipe.exe](https://github.com/Arisaya1/FileSwipe/releases/latest/download/FileSwipe.exe)** from the [latest release](https://github.com/Arisaya1/FileSwipe/releases/latest). There's nothing to install.
 
-### 2. Get your file list from WizTree
-FileSwipe doesn't scan your drive itself. It reads a list made by **WizTree**, a free disk scanner.
-
-1. Download WizTree from [diskanalyzer.com](https://diskanalyzer.com/) and open it.
-2. Pick your drive (usually `C:`) and click **Scan**.
-3. Go to **File → Export to CSV** and save the file somewhere easy to find, like Downloads.
-
-### 3. Open FileSwipe
+### 2. Open FileSwipe
 Double-click `FileSwipe.exe`.
 
 > **Windows might say "Windows protected your PC".** That message shows up for any app without a paid code-signing certificate. Click **More info**, then **Run anyway**.
 
 A black window opens. Leave it open while you use FileSwipe, because closing it stops the app. Your browser then opens FileSwipe. If it doesn't, go to http://127.0.0.1:8790.
 
-### 4. Follow the setup
+### 3. Follow the setup
 The first launch walks you through 5 short steps. The AI step is **optional**. Click **Skip AI** if you don't have an OpenRouter key, and everything else still works.
 
-Then drop in your WizTree CSV and start swiping.
+### 4. Scan a drive
+FileSwipe uses **[WizTree](https://diskanalyzer.com/)**, a free disk scanner, to list your files, and it runs WizTree for you:
+
+1. If WizTree isn't installed, click **Install WizTree**. FileSwipe installs it from the official winget package. Click **Yes** if Windows asks.
+2. Pick a drive (usually `C:`) and click **Scan & import**.
+3. With **Fast scan** ticked, Windows asks for admin permission. Click **Yes** and the scan takes about a minute. Untick it to scan without admin. That's slower, a few minutes on a full drive.
+
+When the scan finishes, the swipe deck opens.
+
+<details><summary>Prefer to export the CSV yourself?</summary>
+
+Open WizTree, scan a drive, choose **File → Export to CSV**, then drop the file into FileSwipe. If WizTree is installed somewhere FileSwipe can't find, paste its folder into the box under **Scan automatically**.
+</details>
 
 ### To close it
 Close the black window.

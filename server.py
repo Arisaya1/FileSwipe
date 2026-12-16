@@ -87,6 +87,7 @@ CONFIG = {
     "apiKey": "",
     "model": DEFAULT_MODEL,
     "secondModel": DEFAULT_SECOND_MODEL,
+    "wiztreePath": "",
     "defaults": {"minMB": 500, "order": "size", "skipDownloads": True, "forgetKeeps": True},
 }
 
@@ -897,6 +898,263 @@ def second_status(c, start=False):
 AI_POOL_SECOND = ThreadPoolExecutor(max_workers=4)
 
 
+# ---------------------------------------------------------------- WizTree automation
+# Runs WizTree's documented command-line export so users don't have to export a CSV by hand.
+# https://diskanalyzer.com/guide#cmdline
+WINGET_ID = "AntibodySoftware.WizTree"
+SCAN_DIR = os.path.join(DATA, "scans")
+NO_WINDOW = 0x08000000 if IS_WIN else 0  # CREATE_NO_WINDOW for helper commands
+SCAN: dict = {"state": "idle", "drive": None, "started": None, "error": None, "admin": False,
+        "installing": False, "installError": None}
+SCAN_PROC = {"proc": None}
+SCAN_LOCK = threading.Lock()
+
+
+def _registry_dirs():
+    if not IS_WIN:
+        return []
+    import winreg
+    out = []
+    roots = (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER)
+    for root in roots:
+        for exe in ("WizTree64.exe", "WizTree.exe"):
+            try:
+                with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths" + "\\" + exe) as k:
+                    out.append(os.path.dirname(winreg.QueryValue(k, None).strip('"')))
+            except OSError:
+                pass
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                base = winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                                      0, winreg.KEY_READ | view)
+            except OSError:
+                continue
+            with base:
+                for i in range(4096):
+                    try:
+                        name = winreg.EnumKey(base, i)
+                    except OSError:
+                        break
+                    if "wiztree" not in name.lower():
+                        continue
+                    try:
+                        with winreg.OpenKey(base, name) as k:
+                            out.append(winreg.QueryValueEx(k, "InstallLocation")[0])
+                    except OSError:
+                        pass
+    return [d for d in out if d]
+
+
+def _wiztree_candidates():
+    names = ("WizTree64.exe", "WizTree.exe")
+    custom = CONFIG.get("wiztreePath")
+    if custom:
+        yield custom
+    for n in names:
+        w = shutil.which(n)
+        if w:
+            yield w
+    dirs = []
+    for env in ("ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"):
+        if os.environ.get(env):
+            dirs.append(os.path.join(os.environ[env], "WizTree"))
+    la = os.environ.get("LOCALAPPDATA", "")
+    if la:
+        dirs += [os.path.join(la, "Programs", "WizTree"), os.path.join(la, "Microsoft", "WinGet", "Links")]
+        try:
+            dirs += [e.path for e in os.scandir(os.path.join(la, "Microsoft", "WinGet", "Packages"))
+                     if e.name.lower().startswith(WINGET_ID.lower())]
+        except OSError:
+            pass
+    dirs += _registry_dirs()
+    dirs.append(APP_DIR)
+    # portable copies unzipped next to the app or in Downloads (one level deep)
+    for base in (APP_DIR, DOWNLOADS):
+        try:
+            dirs += [e.path for e in os.scandir(base) if e.is_dir() and "wiztree" in e.name.lower()]
+        except OSError:
+            pass
+    for d in dirs:
+        for n in names:
+            yield os.path.join(d, n)
+
+
+def find_wiztree():
+    if not IS_WIN:
+        return None
+    for p in _wiztree_candidates():
+        if p and os.path.isfile(p):
+            return os.path.abspath(p)
+    return None
+
+
+def fixed_drives():
+    if not IS_WIN:
+        return []
+    out = []
+    mask = ctypes.windll.kernel32.GetLogicalDrives()
+    for i in range(26):
+        if not mask & (1 << i):
+            continue
+        root = chr(65 + i) + ":\\"
+        if ctypes.windll.kernel32.GetDriveTypeW(root) != 3:  # DRIVE_FIXED
+            continue
+        try:
+            u = shutil.disk_usage(root)
+            out.append({"drive": root[:2], "free": u.free, "total": u.total})
+        except OSError:
+            pass
+    return out
+
+
+def _is_closed(path):
+    """True once no other process holds the file open (WizTree has finished writing it)."""
+    if not IS_WIN:
+        return True
+    k32 = ctypes.windll.kernel32
+    k32.CreateFileW.restype = ctypes.c_void_p
+    h = k32.CreateFileW(path, 0x80000000, 0, None, 3, 0x80, None)  # GENERIC_READ, no sharing, OPEN_EXISTING
+    if h in (None, ctypes.c_void_p(-1).value):
+        return False
+    k32.CloseHandle(ctypes.c_void_p(h))
+    return True
+
+
+def _wiztree_running():
+    try:
+        r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                           errors="replace", creationflags=NO_WINDOW, timeout=20)
+        return "wiztree" in r.stdout.lower()
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def wiztree_public():
+    exe = find_wiztree()
+    return {"supported": IS_WIN, "path": exe, "custom": CONFIG.get("wiztreePath") or "",
+            "winget": bool(IS_WIN and shutil.which("winget")), "drives": fixed_drives(),
+            **{k: SCAN[k] for k in ("state", "drive", "started", "error", "admin", "installing", "installError")},
+            "now": time.time()}
+
+
+def _scan_fail(msg):
+    SCAN.update(state="error", error=msg)
+
+
+def _watch_scan(proc, out, opts, admin):
+    """Wait for WizTree's export to land, then import it. With admin=1 WizTree relaunches itself
+    elevated and the first process exits straight away, so watch the file and the process list."""
+    deadline = time.time() + 4 * 3600
+    gone_since = None
+    while True:
+        time.sleep(1)
+        if SCAN["state"] != "scanning":
+            return  # cancelled
+        if os.path.exists(out) and os.path.getsize(out) > 0 and _is_closed(out):
+            break
+        if proc.poll() is not None and (not admin or not _wiztree_running()):
+            gone_since = gone_since or time.time()
+            if time.time() - gone_since > 4:  # give the file a moment to appear
+                if admin:
+                    return _scan_fail("WizTree closed without saving a scan. If Windows asked for admin "
+                                      "permission and you chose No, try again or untick Fast scan.")
+                return _scan_fail(f"WizTree stopped without saving a scan (exit code {proc.returncode}).")
+        else:
+            gone_since = None
+        if time.time() > deadline:
+            return _scan_fail("The scan took over 4 hours and was abandoned.")
+    size = os.path.getsize(out)
+    STATUS.update(state="importing", bytes=0, total=size, rows=0, kept=0, error=None)
+    SCAN.update(state="importing")
+    with open(out, "rb") as f:
+        parse_csv(CountingRaw(f, size), size, out, opts)
+    if STATUS["state"] == "error":
+        return _scan_fail(STATUS["error"])
+    SCAN.update(state="done")
+
+
+def start_scan(drive, admin, opts):
+    if not IS_WIN:
+        raise ValueError("Automatic scanning needs Windows. Export a CSV from WizTree instead.")
+    drive = str(drive or "").strip().upper().rstrip("\\")
+    if not re.fullmatch(r"[A-Z]:", drive) or drive not in {d["drive"] for d in fixed_drives()}:
+        raise ValueError("Pick one of the drives in the list.")
+    exe = find_wiztree()
+    if not exe:
+        raise ValueError("WizTree isn't installed yet.")
+    with SCAN_LOCK:
+        if SCAN["state"] in ("scanning", "importing") or STATUS["state"] == "importing":
+            raise ValueError("A scan is already running.")
+        os.makedirs(SCAN_DIR, exist_ok=True)
+        for e in os.scandir(SCAN_DIR):  # only keep the newest scan
+            try:
+                os.remove(e.path)
+            except OSError:
+                pass
+        out = os.path.join(SCAN_DIR, f"wiztree_{drive[0]}_{time.strftime('%Y%m%d_%H%M%S')}.csv")
+        min_mb = max(1, int(float(opts.get("minMB") or 500)))
+        args = [exe, drive, f"/export={out}", f"/admin={1 if admin else 0}", "/exportfolders=0",
+                "/exportalldates=1", f"/filter=>={min_mb}m"]
+        proc = subprocess.Popen(args, creationflags=NO_WINDOW)
+        SCAN_PROC["proc"] = proc
+        SCAN.update(state="scanning", drive=drive, started=time.time(), error=None, admin=bool(admin))
+    threading.Thread(target=_watch_scan, args=(proc, out, opts, bool(admin)), daemon=True).start()
+
+
+def cancel_scan():
+    with SCAN_LOCK:
+        if SCAN["state"] != "scanning":
+            return
+        SCAN.update(state="idle", error=None)
+        p = SCAN_PROC.get("proc")
+        if p and p.poll() is None:
+            try:
+                p.kill()
+            except OSError:
+                pass
+
+
+def install_wiztree():
+    if not (IS_WIN and shutil.which("winget")):
+        raise ValueError("winget isn't available on this PC. Download WizTree from diskanalyzer.com instead.")
+    if SCAN["installing"]:
+        return
+
+    def run():
+        try:
+            r = subprocess.run(["winget", "install", "--id", WINGET_ID, "--exact", "--silent",
+                                "--accept-package-agreements", "--accept-source-agreements",
+                                "--disable-interactivity"], capture_output=True, text=True,
+                               errors="replace", creationflags=NO_WINDOW, timeout=1200)
+            if not find_wiztree():
+                tail = " ".join((r.stdout + r.stderr).split())[-240:]
+                SCAN["installError"] = ("Install didn't finish. If Windows asked for permission, choose Yes. "
+                                        + (f"winget said: {tail}" if tail else ""))
+        except (OSError, subprocess.SubprocessError) as e:
+            SCAN["installError"] = f"Couldn't run winget: {e}"
+        finally:
+            SCAN["installing"] = False
+
+    SCAN.update(installing=True, installError=None)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def set_wiztree_path(p):
+    p = str(p or "").strip().strip('"')
+    if not p:
+        CONFIG["wiztreePath"] = ""
+        save_config()
+        return
+    if os.path.isdir(p):
+        p = next((os.path.join(p, n) for n in ("WizTree64.exe", "WizTree.exe")
+                  if os.path.isfile(os.path.join(p, n))), p)
+    base = os.path.basename(p).lower()
+    if not (os.path.isfile(p) and base.startswith("wiztree") and base.endswith(".exe")):
+        raise ValueError("That isn't WizTree. Point it at WizTree64.exe or the folder that contains it.")
+    CONFIG["wiztreePath"] = os.path.abspath(p)
+    save_config()
+
+
 # ---------------------------------------------------------------- http
 def suggest():
     out = []
@@ -974,6 +1232,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(status_payload())
         elif u.path == "/api/config":
             self.send_json(config_public())
+        elif u.path == "/api/wiztree":
+            self.send_json(wiztree_public())
         elif u.path == "/api/suggest":
             self.send_json(suggest())
         elif u.path == "/api/next":
@@ -1077,6 +1337,20 @@ class Handler(BaseHTTPRequestHandler):
             parse_csv(CountingRaw(self.rfile, n), n, name, opts)
             return self.send_json(status_payload())
         b = self.body()
+        if u.path in ("/api/wiztree/scan", "/api/wiztree/install", "/api/wiztree/path", "/api/wiztree/cancel"):
+            try:
+                if u.path == "/api/wiztree/scan":
+                    opts = {k: b.get(k) for k in ("minMB", "order", "skipDownloads", "forgetKeeps")}
+                    start_scan(b.get("drive"), bool(b.get("admin", True)), opts)
+                elif u.path == "/api/wiztree/install":
+                    install_wiztree()
+                elif u.path == "/api/wiztree/path":
+                    set_wiztree_path(b.get("path"))
+                else:
+                    cancel_scan()
+            except ValueError as e:
+                return self.send_json({"error": str(e)}, 400)
+            return self.send_json(wiztree_public())
         if u.path == "/api/import":
             if STATUS["state"] == "importing":
                 return self.send_json({"error": "Already importing"}, 409)
@@ -1160,6 +1434,8 @@ class Handler(BaseHTTPRequestHandler):
                     SECONDS.clear()
                     SECOND_PENDING.clear()
                     SECOND_ERRORS.clear()
+                    shutil.rmtree(SCAN_DIR, ignore_errors=True)
+                    SCAN.update(state="idle", error=None, drive=None, started=None)
                     save_state()
             elif mode == "swipes":
                 with LOCK:

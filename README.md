@@ -45,6 +45,16 @@ On the review screen, tick **Move to the Recycle Bin instead** if you want to be
 
 ## Safety
 - Windows, Program Files, system folders, registry files and FileSwipe's own files are hidden and can never be deleted.
+- A built-in **never-delete list** hides files you can't get back or that Windows needs. FileSwipe refuses to delete them even if they somehow end up in the queue. It covers:
+  - the page file, hibernation file and boot files
+  - your Windows account registry files
+  - WSL and Docker disks
+  - password databases (`.kdbx`), Outlook archives (`.pst`) and BitLocker recovery keys
+  - SSH and encryption keys, certificates and app signing keys
+  - crypto wallets and saved browser passwords
+  - anything inside `.git`, `.ssh`, `System32`, `WinSxS` or `WindowsApps`
+
+  The list is in `server.py` (`NEVER_DELETE_*`) and can't be turned off in the app.
 - Nothing is deleted while you swipe. Only the final review screen deletes anything, and it asks "Are you sure?" first.
 - The app only runs on your own PC (`127.0.0.1`) and blocks requests from websites.
 
@@ -77,6 +87,11 @@ python server.py --port 9000 --no-browser
 Or double-click `FileSwipe.bat`. Running from source keeps data in `./data`.
 
 Environment overrides: `OPENROUTER_API_KEY`, `FILESWIPE_MODEL`, `FILESWIPE_SECOND_MODEL`, `FILESWIPE_PORT`, `FILESWIPE_DATA`.
+
+### Run the tests
+```
+python -m unittest discover tests
+```
 
 ### Build the .exe
 ```
